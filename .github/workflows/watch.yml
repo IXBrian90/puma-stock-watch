@@ -1,7 +1,7 @@
 name: Puma stock watch
 on:
   schedule:
-    - cron: "7 * * * *"   # every hour
+    - cron: "*/15 * * * *"   # every 15 minutes
   workflow_dispatch:
     inputs:
       test:
