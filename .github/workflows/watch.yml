@@ -1,0 +1,52 @@
+name: Puma stock watch
+on:
+  schedule:
+    - cron: "7 * * * *"   # every hour
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a test alert
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      URL: https://my.puma.com/my/en/pd/scuderia-ferrari-caven-iii-sneakers-unisex/309197.html
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      TEST: ${{ inputs.test }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      ALERT_TO: ${{ secrets.ALERT_TO }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check stock
+        id: check
+        run: |
+          STATUS=$(python3 .github/scripts/check_size.py)
+          echo "UK 4.5 in stock: $STATUS"
+          ALERT=no
+          if [ "$TEST" = "true" ]; then
+            ALERT=yes
+          else
+            case "$STATUS" in
+              yes)
+                # Only alert once: skip if a real alert issue already exists.
+                DONE=$(gh issue list -R "$REPO" --state all --label in-stock --json number --jq 'length')
+                [ "$DONE" = "0" ] && ALERT=yes ;;
+            esac
+          fi
+          echo "alert=$ALERT" >> "$GITHUB_OUTPUT"
+      - name: Send email
+        if: steps.check.outputs.alert == 'yes'
+        run: python3 .github/scripts/send_mail.py
+      - name: Mark as alerted (backup GitHub email too)
+        if: steps.check.outputs.alert == 'yes' && inputs.test != true
+        run: |
+          gh label create in-stock -R "$REPO" --color d10000 2>/dev/null || true
+          gh issue create -R "$REPO" --label in-stock --title "🚨🚨 Hey! Puma Shoes Has Stocks NOW! (UK 4.5) 🚨🚨" \
+            --body "$(printf '## 👉 [TAP HERE TO BUY NOW](%s)\n\n%s' "$URL" "$URL")"
